@@ -93,9 +93,10 @@
   }
 
   // ---------- Views ----------
-  const VIEWS = { today: renderToday, jobs: () => render(), prep: renderPrep, certs: renderCerts, resume: renderResume };
+  const VIEWS = { today: renderToday, jobs: () => render(), prep: renderPrep, certs: renderCerts, profile: renderResume };
   let view = 'today';
   function go(v, push = true) {
+    if (v === 'resume') v = 'profile';  // the old name for the profile view, in saved links
     if (!VIEWS[v]) v = 'today';
     view = v;
     for (const k of Object.keys(VIEWS)) $(`v-${k}`).hidden = k !== v;
@@ -105,8 +106,9 @@
   }
   function nav() {
     const s = Match.streak(log);
-    const badge = { today: s.current ? `<span class="badge${s.doneToday ? '' : ' due'}">${s.current}</span>` : '', resume: resume ? '' : '<span class="badge due">!</span>' };
-    $('views').innerHTML = [['today', 'Today'], ['jobs', 'Internships'], ['prep', 'Interview prep'], ['certs', 'Certificates'], ['resume', 'My resume']]
+    const badge = { today: s.current ? `<span class="badge${s.doneToday ? '' : ' due'}">${s.current}</span>` : '',
+      profile: !resume ? '<span class="badge due" title="Add your resume">!</span>' : log.length ? `<span class="badge" title="Applications">${log.length}</span>` : '' };
+    $('views').innerHTML = [['today', 'Today'], ['jobs', 'Internships'], ['prep', 'Interview prep'], ['certs', 'Certificates'], ['profile', 'Profile']]
       .map(([k, name]) => `<button data-view="${k}" aria-current="${k === view ? 'page' : 'false'}">${name}${badge[k] ?? ''}</button>`).join('');
   }
   $('views').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { go(b.dataset.view); scrollTo({ top: 0 }); } };
@@ -175,9 +177,9 @@
         <div>
           <p class="streak-msg">${msg}</p>
           <div class="goal"><div style="width:${Math.min(100, (s.today / g) * 100)}%"></div></div>
-          <p class="muted">Today: ${s.today} of ${g} · This week: ${week} · Best streak: ${plural(s.best, 'day')} · All time: ${log.length}</p>
+          <p class="stats"><span>Today <b>${s.today}</b> (goal ${g})</span><span>This week <b>${week}</b></span><span>Best streak <b>${plural(s.best, 'day')}</b></span><span>All time <b>${log.length}</b></span></p>
           ${next ? `<p class="muted">${plural(next[0] - s.current, 'more day')} to <b>${next[1]}</b> (${next[0]}-day streak).</p>` : ''}
-          ${earned.length ? `<div class="chips">${earned.map(([n, name]) => `<span class="chip good" title="${n}-day streak">${name}</span>`).join('')}</div>` : ''}
+          ${earned.length ? `<div class="chips">${earned.map(([n, name]) => `<span class="chip sun" title="${n}-day streak">${name}</span>`).join('')}</div>` : ''}
         </div>
       </div>
       ${heatmap()}
@@ -188,10 +190,33 @@
     </div>`;
   }
 
+  // One application: when, what and where, newest first. Today shows the latest few, Profile all.
+  function appRow(e) {
+    const i = e.id ? items.find(x => x.id === e.id) : null;
+    const url = e.url || i?.url;
+    const title = url ? `<a href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : `<b>${esc(e.title)}</b>`;
+    const where = i?.source ? `${esc(e.company)}, on ${esc(i.source)}` : e.id ? esc(e.company) : `${esc(e.company)}, logged by you`;
+    const closed = i && (i.closed || (i.deadline && Date.parse(i.deadline) < Date.now()));
+    return `<li><span class="when" title="${esc(new Date(e.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}">${esc(date(e.at))}</span>
+      <span class="what">${title}<span>${where}</span></span>
+      ${closed ? '<span class="chip">Listing closed</span>' : ''}
+      <button class="btn" data-unlog="${e.at}" title="Remove from your applications">Undo</button></li>`;
+  }
+
+  // Takes an application off the log. One marked here also loses its Applied mark.
+  function unlog(at) {
+    const entry = log.find(x => x.at === at);
+    log = log.filter(x => x.at !== at);
+    saveLog();
+    const i = entry?.id && items.find(x => x.id === entry.id);
+    if (i?.mark === 'applied') setMark(i, null);
+    nav();
+  }
+
   function renderToday() {
     const parts = [streakCard()];
     if (!profile) {
-      parts.push(`<div class="empty"><b>Upload your resume to get daily picks</b>Internkitty reads it in this browser, picks internships that fit, and shows how to tailor your resume for each one.<br><button class="btn main" data-view="resume">Upload my resume</button></div>`);
+      parts.push(`<div class="empty"><b>Upload your resume to get daily picks</b>Internkitty reads it in this browser, picks internships that fit, and shows how to tailor your resume for each one.<br><button class="btn main" data-view="profile">Upload my resume</button></div>`);
     } else {
       const { picks, total, prefs } = picksFor();
       parts.push(`<div class="head"><h2>Today's picks for you</h2><p>${picks.length ? `The best of ${total.toLocaleString('en-IN')} open internships that fit your resume. New picks every day.` : ''}</p></div>
@@ -201,14 +226,15 @@
           <button class="btn" id="reroll">Show different picks</button>
         </div>`);
       parts.push(picks.length
-        ? `<div class="grid">${picks.map(p => card(p.item, `${p.why.length ? `<p class="why">${esc(p.why.join(' · '))}</p>` : ''}`)).join('')}</div>`
+        ? `<div class="grid">${picks.map(p => card(p.item, `${p.why.length ? `<p class="why">${p.why.map(w => `<span>${esc(w)}</span>`).join('')}</p>` : ''}`)).join('')}</div>`
         : '<div class="empty"><b>No picks with these settings</b>Try "Anywhere" or turn off Paid only. If you\'ve skipped a lot today, picks start fresh tomorrow.</div>');
     }
     parts.push(`<details class="box"><summary>Applied somewhere else? Log it for your streak</summary>
       <form id="extlog" class="filters"><input name="title" placeholder="Role, such as Backend intern" required aria-label="Role"><input name="company" placeholder="Company" required aria-label="Company"><button class="btn main">Log application</button></form></details>`);
-    const recent = [...log].sort((a, b) => b.at - a.at).slice(0, 8);
-    if (recent.length) {
-      parts.push(`<div class="head"><h2>Recent applications</h2></div><ul class="recent">${recent.map(e => `<li><span><b>${esc(e.title)}</b> · ${esc(e.company)}</span><span class="muted">${ago(e.at)}</span><button class="btn" data-unlog="${e.at}" title="Remove from your log">Undo</button></li>`).join('')}</ul>`);
+    if (log.length) {
+      const recent = [...log].sort((x, y) => y.at - x.at).slice(0, 5);
+      parts.push(`<div class="head"><h2>Recent applications</h2></div><ul class="applist">${recent.map(appRow).join('')}</ul>
+        ${log.length > recent.length ? `<p class="seeall"><button class="btn" data-view="profile">See all ${log.length} in your profile</button></p>` : ''}`);
     }
     $('v-today').innerHTML = parts.join('');
   }
@@ -239,17 +265,8 @@
       return renderToday();
     }
     const un = e.target.closest('[data-unlog]');
-    if (un) {
-      const at = +un.dataset.unlog;
-      const entry = log.find(x => x.at === at);
-      log = log.filter(x => x.at !== at);
-      saveLog();
-      // Undoing an internship marked here also takes its Applied mark off.
-      const i = entry?.id && items.find(x => x.id === entry.id);
-      if (i?.mark === 'applied') setMark(i, null);
-      nav(); return renderToday();
-    }
-    if (e.target.closest('[data-view]')) return go(e.target.closest('[data-view]').dataset.view);
+    if (un) { unlog(+un.dataset.unlog); return renderToday(); }
+    if (e.target.closest('[data-view]')) { go(e.target.closest('[data-view]').dataset.view); return scrollTo({ top: 0 }); }
     cardClick(e, renderToday);
   });
 
@@ -290,7 +307,7 @@
     if (!i) return;
     const head = `<div class="dlg-head"><div><p class="muted">Tailor your resume for</p><h2>${esc(i.title)}</h2><p class="company">${esc(i.company)}</p></div><button class="btn" data-close aria-label="Close">Close</button></div>`;
     if (!profile) {
-      $('tailor-body').innerHTML = `${head}<div class="empty"><b>Upload your resume first</b>Then this shows what to change for this internship.<br><button class="btn main" data-view="resume">Upload my resume</button></div>`;
+      $('tailor-body').innerHTML = `${head}<div class="empty"><b>Upload your resume first</b>Then this shows what to change for this internship.<br><button class="btn main" data-view="profile">Upload my resume</button></div>`;
       return;
     }
     const jd = jds[i.id] ?? '';
@@ -333,7 +350,7 @@
   $('tailor').addEventListener('click', async e => {
     if (e.target === $('tailor') || e.target.closest('[data-close]')) return $('tailor').close();
     const i = items.find(x => x.id === tailorId);
-    if (e.target.closest('[data-view]')) { $('tailor').close(); return go('resume'); }
+    if (e.target.closest('[data-view]')) { $('tailor').close(); return go('profile'); }
     if (e.target.id === 'jd-check') { jds[i.id] = $('jd').value.trim(); store.set('-jd', jds); return renderTailor(); }
     if (e.target.id === 'jd-clear') { delete jds[i.id]; store.set('-jd', jds); return renderTailor(); }
     if (e.target.dataset.copy) { if (await copy($(e.target.dataset.copy).textContent)) e.target.textContent = 'Copied'; return; }
@@ -443,7 +460,7 @@
     const fit = certFit(c);
     const mark = certMarks[c.id];
     const btn = (m, text) => `<button class="btn" data-cert="${c.id}" data-m="${m}" aria-pressed="${mark === m}">${text}</button>`;
-    return `<article class="card cert">
+    return `<article class="card cert${mark === 'done' ? ' done' : ''}">
       <div class="chips">${c.free ? '<span class="chip good">Free</span>' : ''}<span class="chip">${esc(c.level)}</span><span class="chip">${esc(c.time)}</span>${mark === 'done' ? '<span class="chip new">Earned</span>' : ''}</div>
       <p class="company">${esc(c.by)}</p>
       <h3><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.name)}</a></h3>
@@ -476,6 +493,28 @@
   });
 
   // ---------- My resume ----------
+  // Every application you've made, by month, with a few totals.
+  function applications() {
+    const head = '<div class="head"><h2>Your applications</h2></div>';
+    if (!log.length) {
+      return `${head}<div class="empty"><b>No applications yet</b>Internships you mark Applied show up here with the date, and so do ones you log from Today.<br><button class="btn main" data-view="today">See today's picks</button></div>`;
+    }
+    const nowT = Date.now();
+    const week = log.filter(e => nowT - e.at < 7 * DAY).length;
+    const month = log.filter(e => nowT - e.at < 30 * DAY).length;
+    const companies = new Set(log.map(e => String(e.company ?? '').toLowerCase())).size;
+    const groups = new Map();
+    for (const e of [...log].sort((a, b) => b.at - a.at)) {
+      const k = new Date(e.at).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(e);
+    }
+    return `${head}<section class="box">
+      <div class="apps-sum"><span><b>${log.length}</b>in total</span><span><b>${week}</b>this week</span><span><b>${month}</b>in the last 30 days</span><span><b>${companies}</b>${companies === 1 ? 'company' : 'companies'}</span></div>
+      ${[...groups].map(([m, es]) => `<h3 class="month">${esc(m)}</h3><ul class="applist">${es.map(appRow).join('')}</ul>`).join('')}
+    </section>`;
+  }
+
   function renderResume(error = '') {
     const upload = `<div class="drop" id="drop">
         <b>${resume ? 'Replace your resume' : 'Upload your resume'}</b>
@@ -488,12 +527,12 @@
         <textarea id="paste" rows="8" placeholder="Paste the text of your resume…"></textarea>
         <div class="do"><button class="btn" id="paste-save">Use this text</button></div>
       </details>`;
-    if (!profile) { $('v-resume').innerHTML = `<div class="head"><h2>My resume</h2></div>${upload}`; return; }
+    if (!profile) { $('v-profile').innerHTML = `${applications()}<div class="head"><h2>Your resume</h2></div>${upload}`; return; }
     const p = profile;
     const implied = [...p.have].filter(k => !p.written.has(k) && k !== 'software');
     const fields = Object.entries(p.fit).filter(([, v]) => v > 0.15).sort((a, b) => b[1] - a[1]);
     const health = Match.health(p, resume.links ?? []);
-    $('v-resume').innerHTML = `<div class="head"><h2>My resume</h2><p>${esc(resume.name)} · added ${ago(resume.at)} · ${plural(resume.pages ?? 1, 'page')} · about ${p.words} words</p><button class="btn" id="remove">Remove</button></div>
+    $('v-profile').innerHTML = `${applications()}<div class="head"><h2>Your resume</h2><p>${esc(resume.name)}, added ${ago(resume.at)}. ${plural(resume.pages ?? 1, 'page')}, about ${p.words} words.</p><button class="btn" id="remove">Remove</button></div>
       <section class="box"><h2>Resume check</h2><ul class="health">${health.map(([kind, text]) => `<li class="${kind}">${esc(text)}</li>`).join('') || '<li class="good">Looks solid.</li>'}</ul></section>
       <section class="box"><h2>Skills found</h2>
         <div class="chips">${[...p.written].filter(k => k !== 'software').map(k => `<span class="chip good">${esc(Match.label(k))}</span>`).join('')}</div>
@@ -501,7 +540,7 @@
         ${fields.length ? `<p class="muted">Fields it fits best: ${esc(fields.map(([f]) => f).join(', '))}.</p>` : ''}
       </section>
       <section class="box"><h2>Projects and experience found</h2>
-        ${p.blocks.length ? `<ul class="links">${p.blocks.filter(b => b.title).map(b => `<li><b>${esc(b.name)}</b> <span class="muted">${esc(b.section)} · ${plural(b.bullets.length, 'bullet')}</span></li>`).join('')}</ul>` : '<p class="muted">None found. Headings named Projects and Experience help.</p>'}
+        ${p.blocks.length ? `<ul class="links">${p.blocks.filter(b => b.title).map(b => `<li><b>${esc(b.name)}</b> <span class="muted">${esc(b.section)}, ${plural(b.bullets.length, 'bullet')}</span></li>`).join('')}</ul>` : '<p class="muted">None found. Headings named Projects and Experience help.</p>'}
         <details><summary>See your resume as Internkitty read it</summary><pre class="raw">${esc(p.lines.join('\n'))}</pre></details>
       </section>
       ${upload}`;
@@ -525,8 +564,11 @@
     }
   }
 
-  $('v-resume').addEventListener('change', e => { if (e.target.id === 'file') takeFile(e.target.files[0]); });
-  $('v-resume').addEventListener('click', e => {
+  $('v-profile').addEventListener('change', e => { if (e.target.id === 'file') takeFile(e.target.files[0]); });
+  $('v-profile').addEventListener('click', e => {
+    const un = e.target.closest('[data-unlog]');
+    if (un) { unlog(+un.dataset.unlog); return renderResume(); }
+    if (e.target.closest('[data-view]')) { go(e.target.closest('[data-view]').dataset.view); return scrollTo({ top: 0 }); }
     if (e.target.id === 'remove') {
       if (!confirm('Remove your resume from this browser?')) return;
       resume = null; store.set('-resume', null); store.set('-picks', null); loadProfile(); nav(); renderResume();
@@ -538,9 +580,9 @@
       nav(); renderResume();
     }
   });
-  $('v-resume').addEventListener('dragover', e => { if (e.target.closest('#drop')) { e.preventDefault(); $('drop').classList.add('over'); } });
-  $('v-resume').addEventListener('dragleave', e => { if (e.target.closest('#drop')) $('drop').classList.remove('over'); });
-  $('v-resume').addEventListener('drop', e => { if (e.target.closest('#drop')) { e.preventDefault(); takeFile(e.dataTransfer.files[0]); } });
+  $('v-profile').addEventListener('dragover', e => { if (e.target.closest('#drop')) { e.preventDefault(); $('drop').classList.add('over'); } });
+  $('v-profile').addEventListener('dragleave', e => { if (e.target.closest('#drop')) $('drop').classList.remove('over'); });
+  $('v-profile').addEventListener('drop', e => { if (e.target.closest('#drop')) { e.preventDefault(); takeFile(e.dataTransfer.files[0]); } });
 
   // ---------- Start ----------
   loadProfile();
