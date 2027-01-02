@@ -93,7 +93,7 @@
   }
 
   // ---------- Views ----------
-  const VIEWS = { today: renderToday, jobs: () => render(), prep: renderPrep, certs: renderCerts, profile: renderResume };
+  const VIEWS = { today: renderToday, jobs: () => render(), prep: renderPrep, certs: renderCerts, check: () => Checker.render(), profile: renderResume };
   let view = 'today';
   function go(v, push = true) {
     if (v === 'resume') v = 'profile';  // the old name for the profile view, in saved links
@@ -108,7 +108,7 @@
     const s = Match.streak(log);
     const badge = { today: s.current ? `<span class="badge${s.doneToday ? '' : ' due'}">${s.current}</span>` : '',
       profile: !resume ? '<span class="badge due" title="Add your resume">!</span>' : log.length ? `<span class="badge" title="Applications">${log.length}</span>` : '' };
-    $('views').innerHTML = [['today', 'Today'], ['jobs', 'Internships'], ['prep', 'Interview prep'], ['certs', 'Certificates'], ['profile', 'Profile']]
+    $('views').innerHTML = [['today', 'Today'], ['jobs', 'Internships'], ['prep', 'Interview prep'], ['certs', 'Certificates'], ['check', 'Legit check'], ['profile', 'Profile']]
       .map(([k, name]) => `<button data-view="${k}" aria-current="${k === view ? 'page' : 'false'}">${name}${badge[k] ?? ''}</button>`).join('');
   }
   $('views').onclick = e => { const b = e.target.closest('[data-view]'); if (b) { go(b.dataset.view); scrollTo({ top: 0 }); } };
@@ -274,6 +274,8 @@
   function cardClick(e, rerender) {
     const t = e.target.closest('[data-tailor]');
     if (t) return openTailor(t.closest('.card').dataset.id);
+    const l = e.target.closest('[data-legit]');
+    if (l) return Checker.open(l.closest('.card').dataset.id);
     const b = e.target.closest('[data-mark]');
     if (!b) return;
     const i = items.find(x => x.id === b.closest('.card').dataset.id);
