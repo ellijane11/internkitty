@@ -239,8 +239,43 @@ mark { background: var(--sun-soft); color: inherit; border-radius: 4px; padding:
 .health .info { background: var(--info-bg); color: var(--info); }
 .raw { white-space: pre-wrap; font-size: 13px; background: var(--page); border: 1px solid var(--line); border-radius: 10px; padding: 10px; max-height: 320px; overflow: auto; }
 
+/* Legit check */
+.lg-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; align-items: end; }
+.lg-form label { display: grid; gap: 4px; font-weight: 600; font-size: 15px; }
+.lg-form small { font-weight: 400; color: var(--soft); }
+.lg-form input { background: var(--page); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; min-height: 40px; font-weight: 400; }
+.lg-form textarea { margin-top: 0; font-weight: 400; }
+.lg-form .lg-wide, .lg-form .lg-from { grid-column: 1 / -1; }
+.lg-form .btn.main { justify-self: start; padding: 6px 28px; }
+.lg-from { margin: 0; font-size: 15px; }
+.lg-verdict { border-radius: 16px; padding: 16px 18px; margin: 18px 0 0; background: var(--info-bg); color: var(--info); border: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
+.lg-verdict.good { background: var(--good-bg); color: var(--good); }
+.lg-verdict.warn { background: var(--warn-bg); color: var(--warn); }
+.lg-verdict.bad { background: var(--bad-bg); color: var(--bad); }
+.lg-verdict b { display: block; font: 800 24px/1.2 var(--head); }
+.lg-verdict p { margin: 4px 0 0; color: var(--ink); max-width: 75ch; }
+.lg-verdict .lg-small { font-size: 13.5px; color: var(--soft); }
+.lg-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.lg-flags { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 10px; }
+.lg-flags li { display: grid; gap: 2px; justify-items: start; }
+.lg-flags b { font-size: 15.5px; }
+.lg-flags span:last-child { color: var(--soft); font-size: 14.5px; }
+.lg-facts { border-top: 1px solid var(--line); padding-top: 10px; gap: 6px; }
+.lg-facts b { min-width: 96px; }
+.lg-facts a { color: var(--brand); }
+.lg-links { margin-top: 12px; }
+.lg-links b { font-size: 14px; color: var(--soft); }
+.lg-links div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.lg-links .btn { min-height: 34px; font-size: 14px; }
+.lg-finds { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 16px; margin-top: 8px; }
+.lg-find { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; cursor: pointer; }
+.lg-find input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--brand); flex: none; }
+.lg-help { margin: 4px 0 30px; }
+.lg-help a { color: var(--brand); }
+
 @media (max-width: 640px) {
   .wrap { padding: 0 16px; }
+  .lg-form, .lg-cols { grid-template-columns: 1fr; }
   .top header { padding-top: 22px; padding-bottom: 14px; }
   h1 { font-size: 38px; }
   .brandline svg { width: 36px; height: 36px; }
@@ -275,6 +310,7 @@ mark { background: var(--sun-soft); color: inherit; border-radius: 4px; padding:
 <section id="v-today" class="wrap" hidden></section>
 <section id="v-prep" class="wrap" hidden></section>
 <section id="v-certs" class="wrap" hidden></section>
+<section id="v-check" class="wrap" hidden></section>
 <section id="v-profile" class="wrap" hidden></section>
 
 <section id="v-jobs" hidden>
@@ -336,6 +372,7 @@ mark { background: var(--sun-soft); color: inherit; border-radius: 4px; padding:
 <script id="data" type="application/json">"__DATA__"</script>
 <script src="match.js"></script>
 <script src="guide.js"></script>
+<script src="legit.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const DAY = 864e5;
@@ -488,6 +525,7 @@ function card(i, extra = '') {
     i.mark === 'applied' && i.markedAt && `You applied ${ago(i.markedAt)}`,
     i.mark !== 'applied' && reminderLink(i),
     !i.closed && '<button class="linkish" data-tailor>Tailor my resume</button>',
+    '<button class="linkish" data-legit>Is it legit?</button>',
   ].filter(Boolean).map(s => `<span>${s}</span>`).join('');
   const applied = i.mark === 'applied';
   const stamp = applied ? `<span class="stamp${i.id === stampNext ? ' fresh' : ''}" aria-hidden="true">Applied${i.markedAt ? `<small>${date(i.markedAt)}</small>` : ''}</span>` : '';
@@ -573,6 +611,8 @@ $('main').onclick = e => {
   }
   const t = e.target.closest('[data-tailor]');
   if (t) return Coach.openTailor(t.closest('.card').dataset.id);
+  const l = e.target.closest('[data-legit]');
+  if (l) return Checker.open(l.closest('.card').dataset.id);
   const b = e.target.closest('[data-mark]');
   if (!b) return;
   const i = items.find(x => x.id === b.closest('.card').dataset.id);
@@ -593,6 +633,7 @@ function setMark(i, m) {
   Coach.onMark(i, m, before);
 }
 </script>
+<script src="checker.js"></script>
 <script src="coach.js"></script>
 </body>
 </html>
